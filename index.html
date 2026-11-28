@@ -119,6 +119,8 @@ function pickList(title,items){return new Promise(res=>{const m=h("div",{class:"
 const two=n=>String(n).padStart(2,"0");
 const dateStr=d=>`${two(d.getDate())}/${two(d.getMonth()+1)}/${d.getFullYear()}`;
 const fmtTs=t=>{const d=new Date(t);return `${two(d.getHours())}:${two(d.getMinutes())}  ${two(d.getDate())}/${two(d.getMonth()+1)}`};
+const normDate=d=>{if(!d)return"";let m=(d+"").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(m)return m[3]+"-"+m[2]+"-"+m[1];m=(d+"").match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?d:""};
+const isFixedHidden=o=>{const f=fixTs(o);return f>0&&Date.now()-f>FIX_TTL};
 // ---------- photos ----------
 function shrink(file){return new Promise((res,rej)=>{const url=URL.createObjectURL(file);const img=new Image();img.onload=()=>{let w=img.naturalWidth,hh=img.naturalHeight;const m=Math.max(w,hh);if(m>1280){w=Math.round(w*1280/m);hh=Math.round(hh*1280/m)}
   const c=document.createElement("canvas");c.width=w;c.height=hh;c.getContext("2d").drawImage(img,0,0,w,hh);URL.revokeObjectURL(url);c.toBlob(b=>b?res(b):rej(new Error("x")),"image/jpeg",0.7)};img.onerror=()=>rej(new Error("x"));img.src=url})}
@@ -139,7 +141,7 @@ const FIX_TTL=8*3600*1000;
 const fixTs=o=>{if(!allCorrected(o))return -1;let m=o.ts||0;(o.entries||[]).forEach((e,i)=>{const c=corrFor(o.id,i);if(c)m=Math.max(m,c.ts)});return m};
 // ---------- loading ----------
 async function loadAll(){if(loading)return;loading=true;loadErr=null;
-  try{const[a,r,v,c]=await Promise.all([pages("reports"),pages("receipts"),loadViews(),loadCorr()]);receipts=r;views=v;corrs=c;const now=Date.now();all=a.filter(o=>!(fixTs(o)>0&&now-fixTs(o)>FIX_TTL));loading=false;rerender()}
+  try{const[a,r,v,c]=await Promise.all([pages("reports"),pages("receipts"),loadViews(),loadCorr()]);receipts=r;views=v;corrs=c;all=a;loading=false;rerender()}
   catch(e){loading=false;loadErr="مقدرتش أحمّل البلاغات. تأكد من النت واضغط تحديث.";rerender()}}
 function rerender(){if(screen==="home")renderHomeData();else if(screen==="list")renderList();else if(screen==="berth")berthScreen(berthSel,cellSel,true)}
 function touchMe(){const m=me();if(!m.name||!m.code)return;api("/rest/v1/rpc/touch_member","POST",{p_name:m.name,p_code:m.code}).catch(()=>{})}
@@ -181,13 +183,14 @@ function home(){onlyPending=false;const a=page("home",null,false);
 function tile(label,n,bg,fg){return h("div",{class:"tile",style:`background:${bg}`},label,h("i",{style:`color:${fg}`},n))}
 function renderHomeData(){const chip=$("#chip");if(!chip)return;
   if(!MOCK){const bad=!!loadErr;chip.textContent=bad?"مفيش اتصال بالسيرفر":(loading?"جاري التحديث...":"متصل • البيانات محدثة");chip.className="chip "+(bad?"bad":"ok")}
-  const today=dateStr(new Date());let tot=0,rev=0,pend=0;for(const o of all){if(o.date!==today)continue;tot++;if(receiptFor(o.id))rev++;else if(!o.noIssue)pend++}
+  const today=normDate(dateStr(new Date()));let tot=0,rev=0,pend=0;for(const o of all){if(normDate(o.date)!==today)continue;tot++;if(receiptFor(o.id))rev++;else if(!o.noIssue)pend++}
   const t=$("#tiles");t.innerHTML="";t.append(tile("إجمالي اليوم",tot,"#E1ECFA","#00376F"),tile("تمت المراجعة",rev,"#DDF5E4","#2E7D32"),tile("بانتظار المراجعة",pend,"#FFF0D2","#E08A00"));
   renderBerths();const r=$("#recent");r.innerHTML="";
   if(loadErr&&!all.length){r.append(h("div",{class:"red b"},"مقدرتش أحمّل البلاغات. تأكد من النت."));return}
-  all.slice(0,8).forEach(o=>r.append(logCard(o)));
-  if(!all.length&&!loading)r.append(h("div",{class:"grey"},"مفيش بلاغات لسه."));
-  if(all.length>8)r.append(h("button",{class:"b w",onclick:()=>listScreen()},"عرض كل السجل"))}
+  const vis=all.filter(o=>!isFixedHidden(o));
+  vis.slice(0,8).forEach(o=>r.append(logCard(o)));
+  if(!vis.length&&!loading)r.append(h("div",{class:"grey"},"مفيش بلاغات لسه."));
+  if(vis.length>8)r.append(h("button",{class:"b w",onclick:()=>listScreen()},"عرض كل السجل"))}
 function renderBerths(){const b=$("#berths");if(!b)return;b.innerHTML="";b.append(h("div",{class:"b navyc",style:"font-size:16px;margin:4px 4px 6px"},"البيرثات"));
   for(let n=1;n<=5;n++){const tc=cellCount(n,-1),op=cellOpen(n,-1);
     const cells=[];for(let k=0;k<6;k++){const cc=cellCount(n,k),co=cellOpen(n,k);cells.push(h("div",{class:cc===0?"":(co?"o":"c"),onclick:()=>berthScreen(n,String.fromCharCode(65+k))},n+String.fromCharCode(65+k),h("small",{},cc)))}
@@ -207,7 +210,7 @@ function logCard(o){const rv=!!receiptFor(o.id),noI=!!o.noIssue;const en=o.entri
     const th=h("div",{class:"thumbs"});let cnt=0;for(const ei of en)for(let k=0;k<2;k++){const ph=k===0?ei.photos:ei.afterPhotos;if(!ph||!ph.length||cnt>=4)continue;cnt++;th.append(h("div",{},h("img",{src:pu(ph[0]),loading:"lazy"}),h("span",{class:k===0?"red":"greenc"},k===0?"قبل":"بعد")))}
     if(cnt)c.append(th)}
   return c}
-function whenStr(o){const t=new Date(),y=new Date();y.setDate(y.getDate()-1);const d=o.date;return(d===dateStr(t)?"اليوم":d===dateStr(y)?"أمس":d)+"  "+o.handIn}
+function whenStr(o){const t=new Date(),y=new Date();y.setDate(y.getDate()-1);const d=normDate(o.date);return(d===normDate(dateStr(t))?"اليوم":d===normDate(dateStr(y))?"أمس":o.date)+"  "+o.handIn}
 // ---------- list ----------
 function listScreen(){const a=page("list",onlyPending?"بانتظار المراجعة":"كل البلاغات",true);
   const f=["الكل","A","B","C","D"];const fr=h("div",{class:"shift",style:"margin-bottom:8px"});f.forEach((x,i)=>{const on=(i===0&&!fShift)||(i>0&&x===fShift);fr.append(h("button",{class:on?"on":"",onclick:()=>{fShift=i===0?null:x;listScreen()}},on?"✓ "+x:x))});a.append(fr);
