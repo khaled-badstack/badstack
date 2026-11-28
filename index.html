@@ -175,7 +175,7 @@ function renderHomeData(){const chip=$("#chip");if(!chip)return;
   if(all.length>8)r.append(h("button",{class:"b w",onclick:()=>listScreen()},"عرض كل السجل"))}
 function renderBerths(){const b=$("#berths");if(!b)return;b.innerHTML="";b.append(h("div",{class:"b navyc",style:"font-size:16px;margin:4px 4px 6px"},"البيرثات"));
   for(let n=1;n<=5;n++){const tc=cellCount(n,-1),op=cellOpen(n,-1);
-    const cells=[];for(let k=0;k<6;k++){const cc=cellCount(n,k),co=cellOpen(n,k);cells.push(h("div",{class:cc===0?"":(co?"o":"c"),onclick:()=>berthScreen(n,String.fromCharCode(65+k))},String.fromCharCode(65+k),h("small",{},cc)))}
+    const cells=[];for(let k=0;k<6;k++){const cc=cellCount(n,k),co=cellOpen(n,k);cells.push(h("div",{class:cc===0?"":(co?"o":"c"),onclick:()=>berthScreen(n,String.fromCharCode(65+k))},n+String.fromCharCode(65+k),h("small",{},cc)))}
     b.append(h("div",{class:"card"},h("div",{style:"display:flex;align-items:center",onclick:()=>berthScreen(n,null)},h("b",{class:"navyc",style:"flex:1;font-size:17px"},"بيرث "+n),h("span",{class:"pill "+(op?"bad":"ok"),style:"direction:ltr"},tc)),h("div",{class:"bgrid"},cells)))}}
 function berthScreen(n,letter,keep){berthSel=n;cellSel=letter;const sy=keep?window.scrollY:0;const a=page("berth","بيرث "+n,true);const cell=letter?letter.charCodeAt(0)-65:-1;
   const fr=h("div",{class:"shift",style:"margin-bottom:8px"});for(let k=-1;k<6;k++){const lb=k<0?"الكل":String.fromCharCode(65+k);fr.append(h("button",{class:k===cell?"on":"",style:"padding:11px 0",onclick:()=>berthScreen(n,k<0?null:lb)},(k===cell&&k>=0)?"✓ "+lb:lb))}
