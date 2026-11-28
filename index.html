@@ -129,10 +129,11 @@ function berthOf(b){b=(b||"").trim();if(!b)return null;let c=b[0];const ar="٠١
 function inBerth(o,n,cell){return(o.entries||[]).some(e=>{const r=berthOf(e.block);return r&&r[0]===n&&(cell<0||r[1]===cell)})}
 const corrFor=(rid,idx)=>corrs.find(c=>c.reportId===rid&&c.entry===idx);
 const corrCount=rid=>corrs.filter(c=>c.reportId===rid).length;
-function allCorrected(o){const en=o.entries||[];if(!en.length)return false;let any=false;for(let i=0;i<en.length;i++){const c=!!corrFor(o.id,i);any=any||c;if(!en[i].fixed&&!c)return false}return any}
+const entFixed=(o,i)=>{const e=(o.entries||[])[i];return !!e&&(!!e.fixed||!!corrFor(o.id,i))};
+function allCorrected(o){const en=o.entries||[];if(!en.length)return false;for(let i=0;i<en.length;i++)if(!entFixed(o,i))return false;return true}
 const receiptFor=id=>receipts.find(r=>r.reportId===id);
 const seenCount=id=>views.filter(v=>v.reportId===id).length;
-function cellOpen(n,cell){return all.some(o=>(o.entries||[]).some((e,k)=>{const r=berthOf(e.block);return r&&r[0]===n&&(cell<0||r[1]===cell)&&!e.fixed&&!corrFor(o.id,k)}))}
+function cellOpen(n,cell){return all.some(o=>(o.entries||[]).some((e,k)=>{const r=berthOf(e.block);return r&&r[0]===n&&(cell<0||r[1]===cell)&&!entFixed(o,k)}))}
 const cellCount=(n,cell)=>all.filter(o=>inBerth(o,n,cell)).length;
 const FIX_TTL=8*3600*1000;
 const fixTs=o=>{if(!allCorrected(o))return -1;let m=o.ts||0;(o.entries||[]).forEach((e,i)=>{const c=corrFor(o.id,i);if(c)m=Math.max(m,c.ts)});return m};
@@ -151,10 +152,20 @@ function page(name,title,back){screen=name;const a=$("#app");a.innerHTML="";wind
 function nav(){const items=[["home","🏠","الرئيسية"],["list","☰","السجل"],["new","＋","إضافة"],["sup","🛡","مشرف"],["setup","👤","حسابي"]];
   return h("div",{class:"nav"},items.map(([k,ic,lb])=>h("div",{class:(k===screen?"on ":"")+(k==="new"?"add":""),onclick:()=>{if(k==="home")home();else if(k==="list"){onlyPending=false;listScreen()}else if(k==="new")newReport();else if(k==="sup")supScreen();else setup()}},h("span",{},ic),lb)))}
 // ---------- setup ----------
-function setup(){const a=page("setup","حسابي",false);
-  a.append(h("p",{class:"grey"},"اكتب اسمك وكودك مرة واحدة. بيتحفظوا على التليفون وبيتكتبوا تلقائي في كل بلاغ."));
+async function setup(){const a=page("setup","حسابي",false);
+  a.append(h("p",{class:"grey"},"اكتب اسمك وكودك مرة واحدة. بيتحفظوا على التليفون وبيتكتبوا تلقائي في كل بلاغ. لو إنت مشرف، اكتب كود المشرف كمان وهتدخل وضع المشرف على طول."));
   const n=h("input",{placeholder:"اسم السائق",value:P.get("name")}),c=h("input",{placeholder:"الكود",value:P.get("code"),inputmode:"numeric",class:"ltr"});
-  a.append(n,h("div",{style:"height:8px"}),c,h("button",{class:"b",onclick:()=>{if(!n.value.trim()||!c.value.trim())return toast("اكتب الاسم والكود");const cv=c.value.trim();if(!/^\d+$/.test(cv)||+cv<1000||+cv>2000)return toast("الكود ده غير مسجل في الشركة");P.set("name",n.value.trim());P.set("code",cv);touchMe();home()}},"حفظ"))}
+  const sp=h("input",{placeholder:"كود المشرف (اختياري)",type:"password"});
+  a.append(n,h("div",{style:"height:8px"}),c,h("div",{style:"height:8px"}),sp,h("button",{class:"b",onclick:async()=>{
+    if(!n.value.trim()||!c.value.trim())return toast("اكتب الاسم والكود");
+    const cv=c.value.trim();if(!/^\d+$/.test(cv)||+cv<1000||+cv>2000)return toast("الكود ده غير مسجل في الشركة");
+    P.set("name",n.value.trim());P.set("code",cv);touchMe();
+    const sv=sp.value.trim();if(!sv){home();return}
+    try{const cur=await getSetting("supervisor");
+      if(cur===null){toast("مفيش كود مشرف متعيّن لسه — عيّنه من تبويب مشرف");home();return}
+      const hh=await supHash(sv);
+      if(hh===cur){P.set("sup","1");P.set("suphash",hh);supScreen()}else{toast("كود المشرف غلط");home()}}
+    catch(e){toast("مقدرتش أتأكد من كود المشرف (النت) — جرب من تبويب مشرف");home()}}},"حفظ"))}
 // ---------- home ----------
 function home(){onlyPending=false;const a=page("home",null,false);
   a.append(h("div",{class:"hero"},h("img",{src:"banner.jpg",alt:"bad stack"}),h("span",{class:"chip ok",id:"chip"},MOCK?"وضع تجريبي":"جاري التحديث...")),
@@ -253,12 +264,12 @@ function detail(o){const a=page("detail","تفاصيل البلاغ",false);mark
   const en=o.entries||[];
   if(corrCount(o.id)>0){const tc=h("div",{class:"card",style:"background:#DDF5E4;border-color:#2E7D32"},h("div",{class:"b greenc"},"تم تعديل الخطأ بواسطة"));en.forEach((_,i)=>{const cr=corrFor(o.id,i);if(cr)tc.append(h("div",{style:"font-size:14px;margin-top:3px"},`رصّة ${i+1}: ${cr.name} (كود ${cr.code})  •  ${fmtTs(cr.ts)}`))});a.append(tc)}
   const fts=fixTs(o);if(fts>0&&sup)a.append(h("div",{class:"card",style:"background:#DDF5E4;border-color:#2E7D32"},h("div",{class:"b greenc"},"✓ الرصّات اتعدلت — البلاغ هيتحذف تلقائي بعد 8 ساعات من التعديل ("+fmtTs(fts+FIX_TTL)+")")));
-  en.forEach((e,i)=>{const c=h("div",{class:"card"});a.append(c);c.append(h("div",{class:"b navyc"},"رصّة رقم "+(i+1)),h("div",{style:"direction:ltr;text-align:right;margin-top:4px"},`بلوك ${e.block}  •  باي ${e.bay}  •  رو ${e.row}  •  تير ${e.tier}`),h("div",{style:"font-size:14px"},"المشكلة: "+TYPES[Math.max(0,Math.min(5,(e.type||1)-1))]),h("div",{class:"b "+(e.fixed?"greenc":"red"),style:"font-size:14px"},e.fixed?"اتعدلت: نعم":"اتعدلت: لا"));
+  en.forEach((e,i)=>{const c=h("div",{class:"card"});a.append(c);c.append(h("div",{class:"b navyc"},"رصّة رقم "+(i+1)),h("div",{style:"direction:ltr;text-align:right;margin-top:4px"},`بلوك ${e.block}  •  باي ${e.bay}  •  رو ${e.row}  •  تير ${e.tier}`),h("div",{style:"font-size:14px"},"المشكلة: "+TYPES[Math.max(0,Math.min(5,(e.type||1)-1))]),h("div",{class:"b "+(entFixed(o,i)?"greenc":"red"),style:"font-size:14px"},entFixed(o,i)?"اتعدلت: نعم":"اتعدلت: لا"));
     for(let k=0;k<2;k++){const ph=k===0?e.photos:e.afterPhotos;if(!ph||!ph.length)continue;c.append(h("div",{class:"b "+(k===0?"red":"greenc"),style:"font-size:13px;margin-top:8px"},k===0?"صورة قبل التعديل":"صورة بعد التعديل"));ph.forEach(p=>c.append(h("img",{class:"full",src:pu(p)})))}
     const cr=corrFor(o.id,i);
     if(cr){c.append(h("div",{class:"b greenc",style:"font-size:14px;margin-top:8px"},`✓ اتعدّل بواسطة: ${cr.name} (كود ${cr.code})`));if(cr.photo)c.append(h("img",{class:"full",src:pu(cr.photo)}));
       if(sup)c.append(h("button",{class:"b r",onclick:async()=>{if(!await dlg("إلغاء علامة التعديل؟",`هتتمسح علامة ${cr.name} من رصّة ${i+1}.`,"إلغاء العلامة","لأ"))return;try{const ok=await api("/rest/v1/rpc/undo_correction","POST",{p_report:o.id,p_entry:i,p_hash:P.get("suphash")});corrs=await loadCorr();toast(ok===true?"اتلغت ✓":"مقدرتش (كود المشرف اتغيّر؟)");detail(o)}catch(x){toast("مفيش اتصال")}}},"إلغاء علامة التعديل (مشرف)"))}
-    else if(!e.fixed)c.append(h("button",{class:"b g",onclick:()=>markCorrected(o,i)},"تم التعديل (صورة بعد التعديل)"))});
+    else if(!entFixed(o,i))c.append(h("button",{class:"b g",onclick:()=>markCorrected(o,i)},"تم التعديل (صورة بعد التعديل)"))});
   if(o.notes)a.append(h("div",{class:"card"},h("div",{class:"grey",style:"font-size:13px"},"ملاحظات"),h("div",{},o.notes)));
   const sv=views.filter(v=>v.reportId===o.id);const names=h("div",{style:"display:none"}),tg=h("div",{class:"b navyc",style:"font-size:15px"},`👁 شاهده (${sv.length})  ▾`);
   if(!sv.length)names.append(h("div",{class:"grey"},"لسه محدش فتحه."));sv.forEach(v=>names.append(h("div",{style:"font-size:14px;margin-top:3px"},`${v.name} (كود ${v.code})  •  ${fmtTs(v.ts)}`)));
