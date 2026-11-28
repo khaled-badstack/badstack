@@ -152,20 +152,22 @@ function page(name,title,back){screen=name;const a=$("#app");a.innerHTML="";wind
 function nav(){const items=[["home","🏠","الرئيسية"],["list","☰","السجل"],["new","＋","إضافة"],["sup","🛡","مشرف"],["setup","👤","حسابي"]];
   return h("div",{class:"nav"},items.map(([k,ic,lb])=>h("div",{class:(k===screen?"on ":"")+(k==="new"?"add":""),onclick:()=>{if(k==="home")home();else if(k==="list"){onlyPending=false;listScreen()}else if(k==="new")newReport();else if(k==="sup")supScreen();else setup()}},h("span",{},ic),lb)))}
 // ---------- setup ----------
-async function setup(){const a=page("setup","حسابي",false);
-  a.append(h("p",{class:"grey"},"اكتب اسمك وكودك مرة واحدة. بيتحفظوا على التليفون وبيتكتبوا تلقائي في كل بلاغ. لو إنت مشرف، اكتب كود المشرف كمان وهتدخل وضع المشرف على طول."));
-  const n=h("input",{placeholder:"اسم السائق",value:P.get("name")}),c=h("input",{placeholder:"الكود",value:P.get("code"),inputmode:"numeric",class:"ltr"});
-  const sp=h("input",{placeholder:"كود المشرف (اختياري)",type:"password"});
-  a.append(n,h("div",{style:"height:8px"}),c,h("div",{style:"height:8px"}),sp,h("button",{class:"b",onclick:async()=>{
-    if(!n.value.trim()||!c.value.trim())return toast("اكتب الاسم والكود");
-    const cv=c.value.trim();if(!/^\d+$/.test(cv)||+cv<1000||+cv>2000)return toast("الكود ده غير مسجل في الشركة");
-    P.set("name",n.value.trim());P.set("code",cv);touchMe();
-    const sv=sp.value.trim();if(!sv){home();return}
-    try{const cur=await getSetting("supervisor");
-      if(cur===null){toast("مفيش كود مشرف متعيّن لسه — عيّنه من تبويب مشرف");home();return}
-      const hh=await supHash(sv);
-      if(hh===cur){P.set("sup","1");P.set("suphash",hh);supScreen()}else{toast("كود المشرف غلط");home()}}
-    catch(e){toast("مقدرتش أتأكد من كود المشرف (النت) — جرب من تبويب مشرف");home()}}},"حفظ"))}
+function setup(){const a=page("setup","حسابي",false);
+  a.append(h("p",{class:"grey"},"اكتب اسمك وكودك مرة واحدة. بيتحفظوا على التليفون وبيتكتبوا تلقائي في كل بلاغ."));
+  const n=h("input",{placeholder:"اسم السائق",value:P.get("supReg")==="1"?"":P.get("name")}),c=h("input",{placeholder:"الكود",value:P.get("supReg")==="1"?"":P.get("code"),inputmode:"numeric",class:"ltr"});
+  a.append(n,h("div",{style:"height:8px"}),c,
+    h("div",{class:"grey b",style:"margin:12px 0 4px"},"لو إنت مشرف، سجّل بياناتك هنا (الكود السري بيتكتب جوه من تبويب مشرف):"));
+  const sn=h("input",{placeholder:"اسم المشرف",value:P.get("supReg")==="1"?P.get("name"):""}),sc=h("input",{placeholder:"كود المشرف",value:P.get("supReg")==="1"?P.get("code"):"",inputmode:"numeric",class:"ltr"});
+  a.append(sn,h("div",{style:"height:8px"}),sc,h("button",{class:"b",onclick:()=>{
+    const nm=n.value.trim(),cv=c.value.trim(),snm=sn.value.trim(),scv=sc.value.trim();
+    if((snm&&!scv)||(!snm&&scv))return toast("اكمّل اسم وكود المشرف");
+    const drvOK=!!(nm&&cv),supOK=!!(snm&&scv);
+    if(!drvOK&&!supOK)return toast("اكتب الاسم والكود");
+    if(drvOK&&(!/^\d+$/.test(cv)||+cv<1000||+cv>2000))return toast("الكود ده غير مسجل في الشركة");
+    if(supOK&&(!/^\d+$/.test(scv)||+scv<1000||+scv>2000))return toast("كود المشرف ده غير مسجل في الشركة");
+    if(supOK){P.set("name",snm);P.set("code",scv);P.set("supReg","1");touchMe();toast("اتسجلت كمشرف — افتح تبويب مشرف واكتب الكود السري عشان تفتح صلاحياتك");}
+    else{P.set("name",nm);P.set("code",cv);P.set("supReg","0");touchMe();}
+    home()}},"حفظ"))}
 // ---------- home ----------
 function home(){onlyPending=false;const a=page("home",null,false);
   a.append(h("div",{class:"hero"},h("img",{src:"banner.jpg",alt:"bad stack"}),h("span",{class:"chip ok",id:"chip"},MOCK?"وضع تجريبي":"جاري التحديث...")),
