@@ -331,7 +331,9 @@ const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>r
 async function myStatus(){const m=me();if(!m.code)return "none";try{const s=await api("/rest/v1/rpc/member_status","POST",{p_code:m.code});return typeof s==="string"?s:"error"}catch(e){return "error"}}
 async function gateHome(){if(MOCK){home();return}await touchMe();let s="";try{s=await myStatus()}catch(e){s=""}
   if(s==="none"){P.del("name");P.del("code");P.del("shift");toast("تم رفض طلبك");setup();return}
-  if(s==="pending")pendingScreen();else home()}
+  if(s==="pending")pendingScreen();
+  else if(s==="error"){const a=page("check","التحقق",false);a.append(h("div",{class:"card"},h("div",{class:"red b"},"مفيش اتصال — مقدرناش نتأكد من حسابك."),h("button",{class:"b",style:"margin-top:10px",onclick:()=>gateHome()},"حاول تاني")))}
+  else home()}
 async function loadChat(body,sup,key){body.innerHTML="";body.append(h("div",{class:"grey"},"جاري التحميل..."));try{
   const m=me(),k=sup?key:m.code.toLowerCase();
   const[msgs,docs]=await Promise.all([
