@@ -88,6 +88,11 @@ async function mockApi(path,method,body){
   if(path.startsWith("/rest/v1/settings"))return void(MK.settings[body.key]=body.value);
   if(path.startsWith("/rest/v1/rpc/touch_member"))return null;
   if(path.startsWith("/rest/v1/rpc/list_members"))return MK.members;
+  if(path.startsWith("/rest/v1/rpc/member_status"))return "approved";
+  if(path.startsWith("/rest/v1/rpc/member_chat")||path.startsWith("/rest/v1/rpc/supervisor_chat"))return MK.chat||[];
+  if(path.startsWith("/rest/v1/rpc/member_doc_list")||path.startsWith("/rest/v1/rpc/supervisor_doc_list"))return MK.docs||[];
+  if(path.startsWith("/rest/v1/member_messages")&&method==="POST"){(MK.chat=MK.chat||[]).push({id:"m"+Date.now(),...body});return null}
+  if(path.startsWith("/rest/v1/member_docs")&&method==="POST"){(MK.docs=MK.docs||[]).push({id:"d"+Date.now(),...body});return null}
   if(path.startsWith("/rest/v1/rpc/"))return true;
   if(path.startsWith("/storage/"))return {};
   return null;
@@ -169,7 +174,7 @@ function setup(){const a=page("setup","حسابي",false);
     if(supOK&&(!/^\d+$/.test(scv)||+scv<1000||+scv>2000))return toast("كود المشرف ده غير مسجل في الشركة");
     if(supOK){P.set("name",snm);P.set("code",scv);P.set("supReg","1");touchMe();toast("اتسجلت كمشرف — افتح تبويب مشرف واكتب الكود السري عشان تفتح صلاحياتك");}
     else{P.set("name",nm);P.set("code",cv);P.set("supReg","0");touchMe();}
-    home()}},"حفظ"))}
+    gateHome()}},"حفظ"))}
 // ---------- home ----------
 function home(){onlyPending=false;const a=page("home",null,false);
   a.append(h("div",{class:"hero"},h("img",{src:"banner.jpg",alt:"bad stack"}),h("span",{class:"chip ok",id:"chip"},MOCK?"وضع تجريبي":"جاري التحديث...")),
@@ -302,7 +307,7 @@ async function putSetting(k,v){if(await getSetting(k)!==null)return false;await 
 async function supScreen(){const a=page("sup","وضع المشرف",false);
   if(P.get("sup")==="1"){a.append(h("div",{class:"greenc b",style:"margin:4px 4px 10px"},'✓ إنت داخل كمشرف. تقدر تفتح أي بلاغ وتدوس "استلام المشرف".'),
     h("button",{class:"b",onclick:()=>{fShift=null;q="";onlyPending=true;listScreen()}},"البلاغات اللي بانتظار المراجعة"),
-    h("button",{class:"b w",onclick:()=>{P.set("sup","0");supScreen()}},"خروج من وضع المشرف"));{const fx=corrs.filter(c=>Date.now()-c.ts<FIX_TTL);if(fx.length){const bx=h("div",{class:"card",style:"margin-top:14px;background:#DDF5E4;border-color:#2E7D32"},h("div",{class:"b greenc"},"🔔 رصّات اتعدلت في آخر 8 ساعات"));fx.slice().reverse().forEach(c=>{const rep=all.find(o=>o.id===c.reportId);bx.append(h("div",{style:"font-size:14px;margin-top:3px"},c.name+" عدّل رصّة "+(c.entry+1)+(rep?" • بلاغ "+(rep.driver||""):"")+" • "+fmtTs(c.ts)+" — هيتحذف البلاغ بعد 8 ساعات من التعديل"))});a.append(bx)}}membersBox(a);return}
+    h("button",{class:"b w",onclick:()=>{P.set("sup","0");supScreen()}},"خروج من وضع المشرف"));{const fx=corrs.filter(c=>Date.now()-c.ts<FIX_TTL);if(fx.length){const bx=h("div",{class:"card",style:"margin-top:14px;background:#DDF5E4;border-color:#2E7D32"},h("div",{class:"b greenc"},"🔔 رصّات اتعدلت في آخر 8 ساعات"));fx.slice().reverse().forEach(c=>{const rep=all.find(o=>o.id===c.reportId);bx.append(h("div",{style:"font-size:14px;margin-top:3px"},c.name+" عدّل رصّة "+(c.entry+1)+(rep?" • بلاغ "+(rep.driver||""):"")+" • "+fmtTs(c.ts)+" — هيتحذف البلاغ بعد 8 ساعات من التعديل"))});a.append(bx)}}pendBox(a);membersBox(a);return}
   const msg=h("div",{class:"grey",style:"margin:4px"},"جاري التأكد من كود المشرف...");a.append(msg);let cur;
   try{cur=await getSetting("supervisor")}catch(e){msg.textContent="مفيش اتصال. جرب تاني.";return}
   if(screen!=="sup")return;const fresh=cur===null;msg.textContent=fresh?"لسه مفيش كود للمشرفين. اختار كود جديد (نفس الكود لكل المشرفين). أول مشرف يفتح هنا هو اللي بيحدده.":"اكتب كود المشرف.";
@@ -314,8 +319,51 @@ async function membersBox(a){const bx=h("div",{class:"card",style:"margin-top:14
   try{const m=await api("/rest/v1/rpc/list_members","POST",{p_hash:P.get("suphash")});if(screen!=="sup")return;body.innerHTML="";hd.textContent=`👥 الأعضاء المسجلين (${m.length})`;
     if(!m.length)body.append(h("div",{class:"grey"},"لسه محدش اتسجل بالنسخة الجديدة."));m.forEach(x=>body.append(h("div",{style:"font-size:14px;margin-top:4px"},`${x.name} (كود ${x.code})  •  آخر فتح ${fmtTs(x.last_seen)}  •  ${x.opens} مرة`)))}
   catch(e){body.innerHTML="";body.append(h("div",{class:"red"},"مقدرتش أحمّل القائمة"))}}
+// ---------- approval gate ----------
+const docTok=()=>{let t=P.get("doctok");if(!t){t=uuid();P.set("doctok",t)}return t};
+const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(b)});
+async function myStatus(){const m=me();if(!m.code)return "none";try{const s=await api("/rest/v1/rpc/member_status","POST",{p_code:m.code});return typeof s==="string"?s:"approved"}catch(e){return "approved"}}
+async function gateHome(){if(MOCK){home();return}const s=await myStatus();if(s==="pending")pendingScreen();else home()}
+async function loadChat(body,sup,key){body.innerHTML="";body.append(h("div",{class:"grey"},"جاري التحميل..."));try{
+  const m=me(),k=sup?key:m.code.toLowerCase();
+  const[msgs,docs]=await Promise.all([
+    api(sup?"/rest/v1/rpc/supervisor_chat":"/rest/v1/rpc/member_chat","POST",sup?{p_hash:P.get("suphash"),p_member_key:k}:{p_member_key:k}),
+    api(sup?"/rest/v1/rpc/supervisor_doc_list":"/rest/v1/rpc/member_doc_list","POST",sup?{p_hash:P.get("suphash"),p_member_key:k}:{p_member_key:k,p_tok:docTok()})]);
+  body.innerHTML="";const items=[...(msgs||[]).map(x=>({ts:x.ts,w:x.sender,n:x.name,b:x.body})),...(docs||[]).map(x=>({ts:x.ts,w:"member",n:x.name,img:x.data}))].sort((a,b)=>a.ts-b.ts);
+  if(!items.length)body.append(h("div",{class:"grey"},"مفيش رسايل لسه."));
+  for(const it of items){const mine=sup?it.w==="supervisor":it.w==="member";
+    body.append(h("div",{style:"margin-top:6px;text-align:"+(mine?"right":"left")},
+      h("div",{style:"display:inline-block;max-width:85%;padding:8px 10px;border-radius:10px;font-size:14px;background:"+(mine?"#DDF5E4":"#E5E9F2")},
+        h("div",{class:"grey",style:"font-size:11px"},(it.n||"")+" • "+fmtTs(it.ts)),
+        it.img?h("img",{src:"data:image/jpeg;base64,"+it.img,style:"max-width:100%;border-radius:8px;margin-top:4px"}):h("div",{},it.b))))}
+}catch(e){body.innerHTML="";body.append(h("div",{class:"red"},"مفيش اتصال"))}}
+function pendingScreen(){const a=page("pending","بانتظار الموافقة",false);
+  a.append(h("div",{class:"card"},h("div",{class:"b navyc",style:"font-size:16px"},"⏳ حسابك مستني موافقة المشرف"),
+    h("div",{class:"grey",style:"margin-top:6px;font-size:14px;line-height:1.7"},"المشرف هيراجع بياناتك قبل ما تقدر تستخدم التطبيق. لو عايز، ابعتله رسالة أو صورة إثبات (كارنيه الشغل مثلًا) من هنا.")));
+  const body=h("div",{});a.append(h("div",{class:"card",style:"margin-top:12px"},h("div",{class:"b navyc",style:"font-size:15px"},"💬 المحادثة مع المشرف"),body));
+  const inp=h("input",{placeholder:"اكتب رسالتك...",maxlength:"500"});a.append(h("div",{style:"margin-top:10px"},inp));
+  a.append(h("button",{class:"b",style:"margin-top:8px",onclick:async()=>{const t=inp.value.trim();if(!t)return toast("اكتب رسالة الأول");
+    try{await api("/rest/v1/member_messages","POST",{member_key:me().code.toLowerCase(),sender:"member",name:me().name,body:t,ts:Date.now()},{Prefer:"return=minimal"});inp.value="";loadChat(body,false)}catch(e){toast("ماتبعتتش، جرب تاني")}}},"إرسال"));
+  a.append(h("button",{class:"b w",style:"margin-top:8px",onclick:async()=>{const f=await pickPhoto();if(!f)return;
+    try{const b64=await blobB64(f);await api("/rest/v1/member_docs","POST",{member_key:me().code.toLowerCase(),tok_hash:await sha(docTok()),name:me().name,mime:"image/jpeg",data:b64,ts:Date.now()},{Prefer:"return=minimal"});toast("الصورة اتبعتت ✓");loadChat(body,false)}catch(e){toast("الصورة ماتبعتتش، جرب صورة أصغر")}}},"📷 إرفاق صورة إثبات"));
+  a.append(h("button",{class:"b w",style:"margin-top:8px",onclick:async()=>{const s=await myStatus();if(s==="approved")home();else{loadChat(body,false);toast("لسه مستني الموافقة")}}},"تحديث"));
+  loadChat(body,false)}
+async function pendBox(a){const bx=h("div",{class:"card",style:"margin-top:14px"}),hd=h("div",{class:"b navyc",style:"font-size:15px"},"🕐 طلبات الأعضاء الجدد"),body=h("div",{},h("div",{class:"grey"},"جاري التحميل..."));bx.append(hd,body);a.append(bx);
+  try{const m=await api("/rest/v1/rpc/list_members","POST",{p_hash:P.get("suphash")});if(screen!=="sup")return;
+    const pend=(m||[]).filter(x=>x.approved===false);body.innerHTML="";hd.textContent=`🕐 طلبات الأعضاء الجدد (${pend.length})`;
+    if(!pend.length)body.append(h("div",{class:"grey"},"مفيش طلبات مستنية."));
+    for(const x of pend){const row=h("div",{style:"margin-top:8px"});row.append(h("div",{style:"font-size:14px"},`${x.name} (كود ${x.code})  •  ${fmtTs(x.last_seen)}`));
+      const btns=h("div",{class:"row",style:"margin-top:6px"});
+      btns.append(h("button",{class:"b",style:"background:#2E7D32",onclick:async()=>{try{const ok=await api("/rest/v1/rpc/approve_member","POST",{p_hash:P.get("suphash"),p_member_key:x.code});toast(ok===true?"اتقبل ✓":"ماتنفذش");pendBox(a);membersBox(a)}catch(e){toast("مفيش اتصال")}}},"قبول"));
+      btns.append(h("button",{class:"b r",onclick:async()=>{if(!await dlg("رفض الطلب؟",`هيتمسح طلب ${x.name} (كود ${x.code}) ويقدر يسجل من الأول.`,"رفض"))return;try{const ok=await api("/rest/v1/rpc/reject_member","POST",{p_hash:P.get("suphash"),p_member_key:x.code});toast(ok===true?"اترفض ✓":"ماتنفذش");pendBox(a)}catch(e){toast("مفيش اتصال")}}},"رفض"));
+      row.append(btns);
+      const chatBox=h("div",{style:"margin-top:6px"}),chatBody=h("div",{}),inp=h("input",{placeholder:"رد للمشرف...",maxlength:"500",style:"margin-top:6px"});
+      chatBox.append(chatBody,inp,h("button",{class:"b w",style:"margin-top:6px",onclick:async()=>{const t=inp.value.trim();if(!t)return;
+        try{const ok=await api("/rest/v1/rpc/supervisor_reply","POST",{p_hash:P.get("suphash"),p_member_key:x.code,p_name:me().name,p_body:t});if(ok===true){inp.value="";loadChat(chatBody,true,x.code.toLowerCase())}else toast("ماتبعتتش")}catch(e){toast("مفيش اتصال")}}},"إرسال الرد"));
+      row.append(chatBox);body.append(row);loadChat(chatBody,true,x.code.toLowerCase())}
+  }catch(e){body.innerHTML="";body.append(h("div",{class:"red"},"مقدرتش أحمّل الطلبات"))}}
 // ---------- boot ----------
-(function(){if(!P.get("name"))setup();else{touchMe();home()}
+(function(){if(!P.get("name"))setup();else{touchMe();gateHome()}
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(screen==="home"||screen==="list"))loadAll()});
   setInterval(()=>{if(!document.hidden&&(screen==="home"||screen==="list"))loadAll()},60000)})();
 </script>
