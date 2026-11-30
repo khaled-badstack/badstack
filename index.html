@@ -363,7 +363,8 @@ async function pendBox(a){const bx=h("div",{class:"card",style:"margin-top:14px"
       row.append(chatBox);body.append(row);loadChat(chatBody,true,x.code.toLowerCase())}
   }catch(e){body.innerHTML="";body.append(h("div",{class:"red"},"مقدرتش أحمّل الطلبات"))}}
 // ---------- boot ----------
-(function(){if(!P.get("name"))setup();else{touchMe();gateHome()}
+(function(){if(P.get("cleared22")!=="1"){if(P.get("code")!=="1132"){P.del("name");P.del("code")}P.set("cleared22","1")}
+  if(!P.get("name"))setup();else{touchMe();gateHome()}
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&(screen==="home"||screen==="list"))loadAll()});
   setInterval(()=>{if(!document.hidden&&(screen==="home"||screen==="list"))loadAll()},60000)})();
 </script>
